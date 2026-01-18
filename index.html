@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Retornos</title>
+
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#1abc9c">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/1533/1533908.png">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* O estilo permanece exatamente o mesmo do seu código original */
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #9be7c4, #0b3c5d);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            width: 95%;
+            max-width: 900px;
+            background: rgba(255,255,255,0.18);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 15px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+            color: #fff;
+        }
+
+        .input-area {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .input-area input {
+            flex: 1;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            font-size: 16px;
+            text-transform: uppercase;
+        }
+
+        .input-area button {
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .btn-add { background: #1abc9c; }
+        .btn-clear { background: #f1c40f; }
+
+        .export-btn {
+            width: 100%;
+            margin-bottom: 15px;
+            background: #3498db;
+            color: #fff;
+            border-radius: 8px;
+            border: none;
+            padding: 10px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .columns {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .column {
+            flex: 1;
+            min-width: 260px;
+            background: rgba(0,0,0,0.25);
+            border-radius: 12px;
+            padding: 10px;
+        }
+
+        .column h3 {
+            text-align: center;
+            margin-top: 5px;
+        }
+
+        ol { padding-left: 20px; }
+
+        li {
+            margin-bottom: 8px;
+            background: rgba(255,255,255,0.15);
+            padding: 6px;
+            border-radius: 6px;
+        }
+
+        .name {
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .name.prioridade {
+            color: #000000;
+        }
+
+        .name.editing {
+            outline: 1px dashed #fff;
+            background: rgba(255,255,255,0.2);
+        }
+
+        .datetime {
+            font-size: 11px;
+            opacity: 0.85;
+        }
+
+        .actions {
+            margin-top: 6px;
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+
+        .actions button {
+            flex: 1;
+            font-size: 11px;
+            border: none;
+            border-radius: 6px;
+            padding: 4px;
+            cursor: pointer;
+        }
+
+        .btn-up { background: #2980b9; color:#fff; }
+        .btn-down { background: #34495e; color:#fff; }
+        .btn-atendido { background: #2ecc71; }
+        .btn-evasao { background: #e74c3c; color:#fff; }
+        .btn-delete { background: #c0392b; color:#fff; }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+    <div class="input-area">
+        <input type="text" id="patientName" placeholder="Nome do paciente">
+        <button class="btn-add" onclick="addPatient()">Adicionar</button>
+        <button class="btn-clear" onclick="clearForm()">Limpar</button>
+    </div>
+
+    <button class="export-btn" onclick="exportPDF()">Exportar PDF</button>
+
+    <div class="columns">
+        <div class="column">
+            <h3>RETORNO</h3>
+            <ol id="retorno"></ol>
+        </div>
+        <div class="column">
+            <h3>RETORNO ATENDIDO</h3>
+            <ol id="atendido"></ol>
+        </div>
+        <div class="column">
+            <h3>RETORNO EVASÃO</h3>
+            <ol id="evasao"></ol>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Registro do Service Worker para funcionar offline
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js')
+                .then(reg => console.log('SW registrado!', reg))
+                .catch(err => console.log('Erro no SW', err));
+        });
+    }
+
+    // --- Sua lógica original de controle de pacientes ---
+    const lists = ["retorno","atendido","evasao"];
+
+    function getDateTime() {
+        const d = new Date();
+        return d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR");
+    }
+
+    function autoCompletePrioridadeText(text) {
+        return text.replace(/\-\s*p$/i, "- PRIORIDADE");
+    }
+
+    function isPrioridade(name) {
+        return name.includes("PRIORIDADE");
+    }
+
+    function reorderRetorno() {
+        const ol = document.getElementById("retorno");
+        const items = [...ol.children];
+
+        const prioridade = items.filter(li =>
+            li.querySelector(".name").textContent.includes("PRIORIDADE")
+        );
+        const normal = items.filter(li =>
+            !li.querySelector(".name").textContent.includes("PRIORIDADE")
+        );
+
+        ol.innerHTML = "";
+
+        const max = Math.max(prioridade.length, normal.length);
+        for (let i = 0; i < max; i++) {
+            if (prioridade[i]) ol.appendChild(prioridade[i]);
+            if (normal[i]) ol.appendChild(normal[i]);
+        }
+    }
+
+    function saveData() {
+        const data = {};
+        lists.forEach(id => {
+            data[id] = [...document.querySelectorAll(`#${id} li`)].map(li => ({
+                name: li.querySelector(".name").textContent,
+                datetime: li.querySelector(".datetime").textContent
+            }));
+        });
+        localStorage.setItem("retornos", JSON.stringify(data));
+    }
+
+    function loadData() {
+        const data = JSON.parse(localStorage.getItem("retornos"));
+        if (!data) return;
+        lists.forEach(id => data[id].forEach(p => createItem(p.name, p.datetime, id)));
+    }
+
+    function createItem(name, datetime, target) {
+        const li = document.createElement("li");
+        const prioridade = isPrioridade(name);
+
+        li.innerHTML = `
+            <div class="name ${prioridade ? "prioridade" : ""}">${name}</div>
+            <div class="datetime">${datetime}</div>
+            <div class="actions">
+                <button class="btn-up" onclick="moveUp(this)">⬆</button>
+                <button class="btn-down" onclick="moveDown(this)">⬇</button>
+                <button class="btn-atendido" onclick="moveItem(this,'atendido')">Atendido</button>
+                <button class="btn-evasao" onclick="moveItem(this,'evasao')">Evasão</button>
+                <button class="btn-delete" onclick="deleteItem(this)">Excluir</button>
+            </div>
+        `;
+
+        document.getElementById(target).appendChild(li);
+        toggleActions(li, target);
+        setupEdit(li, target);
+
+        if (target === "retorno") reorderRetorno();
+    }
+
+    function setupEdit(li, target) {
+        const name = li.querySelector(".name");
+        name.contentEditable = false;
+
+        if (target !== "retorno") return;
+
+        name.ondblclick = () => {
+            name.contentEditable = true;
+            name.classList.add("editing");
+            name.focus();
+            document.getSelection().selectAllChildren(name);
+        };
+
+        name.onblur = () => finishEdit(name);
+        name.onkeydown = e => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                name.blur();
+            }
+        };
+    }
+
+    function finishEdit(name) {
+        let text = autoCompletePrioridadeText(name.textContent.toUpperCase().trim());
+        name.textContent = text;
+        name.classList.toggle("prioridade", isPrioridade(text));
+        name.contentEditable = false;
+        name.classList.remove("editing");
+        reorderRetorno();
+        saveData();
+    }
+
+    function toggleActions(li, target) {
+        li.querySelector(".actions").style.display =
+            target === "retorno" ? "flex" : "none";
+    }
+
+    function moveUp(btn) {
+        const li = btn.closest("li");
+        const prev = li.previousElementSibling;
+        if (prev) li.parentNode.insertBefore(li, prev);
+        saveData();
+    }
+
+    function moveDown(btn) {
+        const li = btn.closest("li");
+        const next = li.nextElementSibling;
+        if (next) li.parentNode.insertBefore(next, li);
+        saveData();
+    }
+
+    function moveItem(btn, target) {
+        const li = btn.closest("li");
+        document.getElementById(target).appendChild(li);
+        toggleActions(li, target);
+        saveData();
+    }
+
+    function deleteItem(btn) {
+        if (!confirm("Excluir este registro?")) return;
+        btn.closest("li").remove();
+        saveData();
+    }
+
+    function addPatient() {
+        const input = document.getElementById("patientName");
+        if (!input.value.trim()) return;
+
+        let name = autoCompletePrioridadeText(
+            input.value.toUpperCase().trim()
+        );
+
+        createItem(name, getDateTime(), "retorno");
+        input.value = "";
+        input.focus();
+        saveData();
+    }
+
+    function clearForm() {
+        if (!confirm("Deseja limpar TODO o formulário?")) return;
+        lists.forEach(id => document.getElementById(id).innerHTML = "");
+        localStorage.removeItem("retornos");
+    }
+
+    function exportPDF() {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF();
+        let y = 20, page = 1;
+
+        const w = pdf.internal.pageSize.getWidth();
+        const h = pdf.internal.pageSize.getHeight();
+        const emitidoEm = getDateTime();
+
+        function header() {
+            pdf.setFontSize(14);
+            pdf.text("CONTROLE DE RETORNOS", w/2, 12, {align:"center"});
+            pdf.setFontSize(10);
+            pdf.text("Relatório Administrativo", w/2, 18, {align:"center"});
+            y = 28;
+        }
+
+        function footer() {
+            pdf.setFontSize(8);
+            pdf.text("MARCOS PONTES – ASSISTENTE", 14, h-10);
+            pdf.text(`Emitido em: ${emitidoEm}`, w/2, h-10, {align:"center"});
+            pdf.text(`Página ${page}`, w-14, h-10, {align:"right"});
+        }
+
+        header();
+
+        ["atendido","evasao"].forEach(id => {
+            pdf.setFontSize(12);
+            pdf.text(
+                id === "atendido" ? "RETORNO ATENDIDO" : "RETORNO EVASÃO",
+                14, y
+            );
+            y += 8;
+
+            document.querySelectorAll(`#${id} li`).forEach((li,i) => {
+                if (y > h-25) {
+                    footer();
+                    pdf.addPage();
+                    page++;
+                    header();
+                }
+                pdf.setFontSize(10);
+                pdf.text(`${i+1}. ${li.querySelector(".name").textContent}`, 18, y);
+                y += 5;
+                pdf.setFontSize(8);
+                pdf.text(li.querySelector(".datetime").textContent, 22, y);
+                y += 7;
+            });
+
+            y += 6;
+        });
+
+        footer();
+        pdf.save("retornos.pdf");
+    }
+
+    window.onload = loadData;
+</script>
+
+</body>
+</html>

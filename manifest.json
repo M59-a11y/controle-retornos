@@ -1,0 +1,17 @@
+{
+  "name": "Controle de Retornos - SESC",
+  "short_name": "Retornos",
+  "description": "Sistema de gerenciamento de retornos de pacientes",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b3c5d",
+  "theme_color": "#1abc9c",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1533/1533908.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
